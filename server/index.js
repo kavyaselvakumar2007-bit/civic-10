@@ -9,6 +9,8 @@ import db, { initDb, flushNow } from './db.js';
 import { runEscalations } from './escalation.js';
 import apiRouter from './routes/api.js';
 import { seedIfEmpty } from './seed.js';
+import { bodyGuard } from './validate.js';
+import { scrubForLog } from './privacy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -36,6 +38,52 @@ async function main() {
   // Behind Render/Railway/Fly the socket IP is the proxy; trust X-Forwarded-For so each
   // visitor is rate-limited separately instead of the whole venue sharing one bucket.
   app.set('trust proxy', 1);
+
+  // ---------- security headers (Batch 7, every response) ----------
+  // CSP: scripts only from this origin; Google Fonts (css + font files) is the only
+  // external host the app needs. Nothing is framed; the app must never be embedded.
+  const CSP = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  app.use((_req, res, next) => {
+    res.setHeader('Content-Security-Policy', CSP);
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    // Microphone and geolocation are same-origin only (the browser app itself).
+    res.setHeader('Permissions-Policy', 'microphone=(self), geolocation=(self), camera=(), display-capture=()');
+    next();
+  });
+
+  // ---------- CORS (Batch 7): from env ORIGINS ----------
+  // ORIGINS="https://a.example,https://b.example". Unset + production -> no browser may
+  // call cross-origin (same origin only). Unset + dev -> allow localhost dev servers.
+  const ORIGINS = (process.env.ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  app.use('/api', (req, res, next) => {
+    const origin = req.get('origin');
+    if (origin) {
+      const allowed = ORIGINS.includes(origin) || (!ORIGINS.length && process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-client-id, x-officer-pin, Accept-Language, x-request-id');
+        res.setHeader('Access-Control-Max-Age', '600');
+      }
+      if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end();
+      if (!allowed) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+    }
+    next();
+  });
+
   // Malformed JSON bodies -> 400 BAD_JSON instead of a 500.
   app.use(express.json({ limit: '100kb' }));
   app.use((err, _req, res, next) => {
@@ -45,14 +93,20 @@ async function main() {
     next(err);
   });
 
+  // Central validation (Batch 7): prototype-pollution keys rejected, control
+  // characters stripped from every string in every JSON body.
+  app.use('/api', bodyGuard());
+
   // One JSON log line per request, with an x-request-id echoed back. LOG=0 silences.
+  // Resident text never reaches the log: paths are shortened and query strings dropped.
   app.use((req, res, next) => {
     const rid = req.get('x-request-id') || crypto.randomUUID();
     res.setHeader('x-request-id', rid);
     if (!QUIET) {
       const t0 = Date.now();
       res.on('finish', () => {
-        console.log(JSON.stringify({ t: new Date().toISOString(), rid, method: req.method, path: req.originalUrl, status: res.statusCode, ms: Date.now() - t0 }));
+        const path = scrubForLog((req.originalUrl || '').split('?')[0]).slice(0, 80);
+        console.log(JSON.stringify({ t: new Date().toISOString(), rid, method: req.method, path, status: res.statusCode, ms: Date.now() - t0 }));
       });
     }
     next();
@@ -75,6 +129,29 @@ async function main() {
     if (arr.length > LIMIT) return res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
     next();
   });
+
+  // Per-route limits (Batch 7): tight buckets for the expensive/abusable endpoints,
+  // on top of the global limiter. key = route|ip so one route never starves another.
+  const routeHits = new Map();
+  setInterval(() => {
+    const cutoff = Date.now() - 60_000;
+    for (const [k, arr] of routeHits) { const keep = arr.filter((t) => t > cutoff); keep.length ? routeHits.set(k, keep) : routeHits.delete(k); }
+  }, 60_000).unref();
+  const routeLimit = (path, perMin) => (req, res, next) => {
+    if (req.path !== path) return next();
+    const key = `${path}|${req.ip || 'anon'}`;
+    const now = Date.now();
+    const arr = (routeHits.get(key) || []).filter((t) => t > now - 60_000);
+    arr.push(now);
+    routeHits.set(key, arr);
+    if (arr.length > perMin) return res.status(429).json({ error: 'TOO_MANY_REQUESTS', route: path, limitPerMinute: perMin });
+    next();
+  };
+  const ROUTE_LIMITS = [
+    ['/interpret', parseInt(process.env.INTERPRET_LIMIT_PER_MIN || '120', 10)],
+    ['/officer/login', parseInt(process.env.LOGIN_LIMIT_PER_MIN || '10', 10)],
+  ];
+  for (const [p, n] of ROUTE_LIMITS) app.use('/api', routeLimit(p, n));
 
   // Deep health check: used by Render health checks and by the client's connection manager.
   app.get('/api/health', (_req, res) => {

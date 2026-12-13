@@ -7,6 +7,7 @@ import { badRequest, isNonEmptyString } from './util.js';
 import { simNow, nowFor, shape, complaintView, areaOf, findDuplicates } from '../view.js';
 import { nearestArea, APPROXIMATE } from '../geo.js';
 import { actionLimit, deviceKey } from '../rateLimit.js';
+import { anonymiseText } from '../privacy.js';
 
 const router = Router();
 const iso = (ms) => new Date(ms).toISOString();
@@ -220,6 +221,39 @@ router.get('/officer/audit', (req, res) => {
   const limit = Math.min(parseInt(String(req.query.limit || '200'), 10) || 200, 500);
   return res.json({ simulated: true, entries: getAudit(limit) });
 });
+
+// ---------- privacy (Batch 7): delete my data by device id ----------
+
+// DELETE /api/me/data with x-client-id. Anonymises the resident's text, drops the
+// device id and usage events. ?confirm=yes actually does it; without it the route
+// reports what would be affected. Anonymous device id only — no accounts exist.
+router.delete('/me/data', actionLimit('action'), (req, res) => {
+  const cid = String(req.get('x-client-id') || '').trim();
+  if (!cid || cid.length > 80) return badRequest(res, 'BAD_CLIENT');
+  if (req.query.confirm !== 'yes') {
+    return res.json({ ok: true, confirmRequired: true, complaints: db.countComplaintsByClient(cid) });
+  }
+  const complaints = db.anonymiseComplaintsByClient(cid, anonymiseText('complaint'));
+  const events = db.deleteUsageEventsByClient(cid);
+  db.deleteSupportsByClient(cid);
+  audit('resident', 'DELETE_MY_DATA', null, `${complaints} complaint(s) anonymised`);
+  return res.json({ ok: true, deleted: { complaints, usageEvents: events } });
+});
+
+// Optional retention purge: RETENTION_DAYS=n removes complaints resolved more than n
+// days ago (default off). Runs on boot and then hourly; never fatal.
+function retentionTick() {
+  const days = parseInt(process.env.RETENTION_DAYS || '', 10);
+  if (!Number.isFinite(days) || days <= 0) return;
+  try {
+    const n = db.purgeOlderThan(days);
+    if (n) console.log(`[civicladder] retention: removed ${n} complaint(s) older than ${days} days`);
+  } catch (e) {
+    console.error('[civicladder] retention purge failed:', e.message);
+  }
+}
+retentionTick();
+setInterval(retentionTick, 60 * 60_000).unref();
 
 // ---------- notifications outbox (Batch 5) ----------
 

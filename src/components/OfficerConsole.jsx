@@ -31,6 +31,7 @@ export default function OfficerConsole() {
   const [tab, setTab] = useState('complaints');
   const [audit, setAudit] = useState(null);
   const [outbox, setOutbox] = useState(null);
+  const [accountability, setAccountability] = useState(null);
 
   const token = session?.token || null;
   const officer = session?.officer || null;
@@ -69,6 +70,11 @@ export default function OfficerConsole() {
     api.officerNotifications(token).then((r) => setOutbox(r.notifications || [])).catch(() => setOutbox(null));
   }, [tab, token]);
 
+  useEffect(() => {
+    if (tab !== 'accountability' || !token) return;
+    api.getAccountability().then((r) => setAccountability(r)).catch(() => setAccountability(null));
+  }, [tab, token]);
+
   const login = async (e) => {
     e.preventDefault();
     setBusy(true); setMsg('');
@@ -86,7 +92,7 @@ export default function OfficerConsole() {
   };
 
   const logout = () => {
-    setSession(null); setRows([]); setOpenId(null); setDetail(null); setTab('complaints'); setAudit(null);
+    setSession(null); setRows([]); setOpenId(null); setDetail(null); setTab('complaints'); setAudit(null); setOutbox(null); setAccountability(null);
     try { sessionStorage.removeItem('cl.officer'); } catch { /* ignore */ }
   };
 
@@ -162,7 +168,43 @@ export default function OfficerConsole() {
               <ScrollText size={14} /> Audit log
             </button>
           )}
+          <button type="button" role="tab" aria-selected={tab === 'accountability'} className={`chip !min-h-[40px] inline-flex items-center gap-1.5 ${tab === 'accountability' ? '!bg-accent-wash !border-accent !text-accent-dark font-bold' : ''}`} onClick={() => setTab('accountability')}>
+            <Users size={14} /> Accountability
+          </button>
         </div>
+
+        {tab === 'accountability' && (
+          <div className="card p-4 sm:p-5">
+            <h2 className="font-extrabold mb-1">Accountability by level and area</h2>
+            <p className="text-xs text-ink/50 mb-3">
+              {accountability?.note || 'Includes labelled sample data — every rate shows n, how much data backs it. Small n is directional only, not performance.'}
+            </p>
+            <button type="button" className="btn-secondary text-sm !min-h-[36px] mb-4 inline-flex items-center gap-1.5" onClick={() => setAccountability(null) || api.getAccountability().then((r) => setAccountability(r)).catch(() => setAccountability(null))}>
+              <RefreshCw size={13} /> Refresh
+            </button>
+            {!accountability && <p className="text-sm text-ink/60">Loading…</p>}
+            {accountability && (() => {
+              const LVL = { 1: 'Junction Engineer', 2: 'Assistant Engineer', 3: 'Executive Engineer', 4: 'Zonal Officer' };
+              const Row = ({ label, m }) => (
+                <li className="py-2 flex flex-wrap gap-x-4 gap-y-1 items-baseline text-sm border-b border-ink/5 last:border-0">
+                  <span className="font-semibold w-44 shrink-0">{label}</span>
+                  <span className="text-ink/70">handled <b>{m.handled}</b></span>
+                  <span className="text-ink/70">ack <b>{m.avgAckHours ?? '—'}h</b> <span className="text-ink/45">(n={m.n.ack})</span></span>
+                  <span className="text-ink/70">resolve <b>{m.avgResolveHours ?? '—'}h</b> <span className="text-ink/45">(n={m.n.resolve})</span></span>
+                  <span className="text-ink/70">overdue <b>{m.overdueRate ?? '—'}%</b> <span className="text-ink/45">(n={m.n.overdue})</span></span>
+                  <span className="text-ink/70">reopened <b>{m.reopenRate ?? '—'}%</b></span>
+                  <span className="text-ink/70">confirmed fixed <b>{m.confirmedFixedRate ?? '—'}%</b> <span className="text-ink/45">(n={m.n.confirmedFixed})</span></span>
+                </li>
+              );
+              return (
+                <div className="space-y-4">
+                  <ul>{Object.entries(accountability.byLevel).map(([l, m]) => <Row key={l} label={`Level ${l}: ${LVL[l] || 'Admin'}`} m={m} />)}</ul>
+                  <ul>{accountability.byArea.slice(0, 8).map((a) => <Row key={a.area} label={a.area} m={a} />)}</ul>
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {tab === 'outbox' && (
           <div className="card p-4 sm:p-5">

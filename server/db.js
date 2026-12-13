@@ -450,6 +450,48 @@ export function addComplaintOffset(id, ms) {
   return getComplaint(id);
 }
 
+// ---------- privacy (Batch 7) ----------
+
+// Anonymise every complaint filed by a device: resident text and the device id are
+// replaced; the civic record (category, area, dates, ladder) stays for accountability.
+export function anonymiseComplaintsByClient(clientId, placeholder) {
+  run(
+    `UPDATE complaints SET original_text = ?, location_text = ?, client_id = NULL, summary_en = ?, updated_at = ? WHERE client_id = ?`,
+    [placeholder, '[removed]', placeholder, new Date().toISOString(), clientId]
+  );
+  return get('SELECT changes() AS n').n;
+}
+
+export function deleteUsageEventsByClient(clientId) {
+  run('DELETE FROM usage_events WHERE client_id = ?', [clientId]);
+  return get('SELECT changes() AS n').n;
+}
+
+export function deleteSupportsByClient(clientId) {
+  run('DELETE FROM supports WHERE client_id = ?', [clientId]);
+  return get('SELECT changes() AS n').n;
+}
+
+export function countComplaintsByClient(clientId) {
+  const row = get('SELECT COUNT(*) AS n FROM complaints WHERE client_id = ?', [clientId]);
+  return row ? row.n : 0;
+}
+
+// Optional retention (RETENTION_DAYS env): fully remove complaints closed longer ago
+// than the window. Supports and usage events for those complaints go too.
+export function purgeOlderThan(days) {
+  const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
+  const rows = all(`SELECT id FROM complaints WHERE resolved_at IS NOT NULL AND resolved_at < ?`, [cutoff]);
+  if (!rows.length) return 0;
+  for (const r of rows) {
+    run('DELETE FROM supports WHERE complaint_id = ?', [r.id]);
+    run('DELETE FROM escalations WHERE complaint_id = ?', [r.id]);
+    run('DELETE FROM notifications WHERE complaint_id = ?', [r.id]);
+    run('DELETE FROM complaints WHERE id = ?', [r.id]);
+  }
+  return rows.length;
+}
+
 // ---------- clock ----------
 
 export function getClockOffset() {
@@ -495,6 +537,11 @@ const api = {
   insertNotification,
   getNotifications,
   countNotifications,
+  anonymiseComplaintsByClient,
+  deleteUsageEventsByClient,
+  deleteSupportsByClient,
+  countComplaintsByClient,
+  purgeOlderThan,
 };
 
 export default api;

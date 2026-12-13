@@ -1,5 +1,13 @@
 node_modules/
 .env
+data/*.db
+data/*.db.bak
+data/*.db.bak1
+data/*.db.bak2
+data/*.db.bak3
+data/*.db.corrupt-*
+dist/
+tsconfig.app.tsbuildinfo
 vite.config.js.timestamp-*.mjs
 vite.config.mjs.timestamp-*.mjs
 vite.config.cjs.timestamp-*.mjs
