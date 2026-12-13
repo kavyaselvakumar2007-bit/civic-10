@@ -33,7 +33,9 @@ export function hasForbiddenKeys(value, depth = 0) {
 
 // Recursively strip control characters from every string in the body, in place.
 export function sanitizeStrings(value, depth = 0) {
-  if (depth > 10 || value === null || typeof value !== 'object') return value;
+  if (depth > 10 || value === null || typeof value !== 'object') {
+    return typeof value === 'string' ? cleanText(value) : value;
+  }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) value[i] = sanitizeStrings(value[i], depth + 1);
     return value;

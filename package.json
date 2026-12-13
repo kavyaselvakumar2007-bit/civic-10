@@ -14,6 +14,8 @@
     "test:geo": "node scripts/geo-test.mjs",
     "test:nlp": "node scripts/extractor-test.mjs",
     "test:all": "node scripts/run-all.mjs",
+    "test:batch7": "node scripts/batch7-test.mjs",
+    "test:mentor": "node scripts/mentor-sheet.mjs",
     "test:load": "node scripts/load-test.mjs"
   },
   "dependencies": {

@@ -5,7 +5,7 @@
   "locationAccuracyPct": 100,
   "fullyCorrectPct": 100,
   "failing": 0,
-  "date": "2026-12-12",
+  "date": "2026-12-13",
   "scope": "typed transcripts, English pack + Tanglish/Hindi-English phrases; speech recognition accuracy NOT measured",
   "failures": [],
   "heldOut": {
