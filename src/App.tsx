@@ -1,7 +1,7 @@
 // CivicLadder — voice-first civic complaint app for Chennai.
 // One screen, one obvious action: Speak -> Confirm -> Track.
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ListOrdered as LadderIcon, Keyboard, Headphones, Square, Volume2, Mic, Loader2, BarChart3, ShieldCheck } from 'lucide-react';
+import { ListOrdered as LadderIcon, Keyboard, Headphones, Square, Volume2, Mic, Loader2, BarChart3, ShieldCheck, Lock } from 'lucide-react';
 
 import MicOrb from '@/components/MicOrb';
 import StepIndicator from '@/components/StepIndicator';
@@ -85,6 +85,14 @@ export default function App() {
   const [newVersionReady, setNewVersionReady] = useState(false);
   const [refreshWorker, setRefreshWorker] = useState<(() => void) | null>(null);
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
+  // Batch 7 privacy notice: shown once per device until the user taps "Got it".
+  const [showPrivacy, setShowPrivacy] = useState(() => {
+    try { return localStorage.getItem('civicladder.privacyNotice') !== 'done'; } catch { return false; }
+  });
+  const dismissPrivacy = useCallback(() => {
+    setShowPrivacy(false);
+    try { localStorage.setItem('civicladder.privacyNotice', 'done'); } catch { /* storage unavailable */ }
+  }, []);
 
   const stopListenRef = useRef<(() => void) | null>(null);
   const hfRef = useRef<{ stop: () => void } | null>(null);
@@ -112,6 +120,9 @@ export default function App() {
   useEffect(() => {
     setSupported(voiceAdapter.isSupported() && voiceAdapter.recognitionSupported());
     checkBackend();
+    // Warm-up ping: the connection manager would find the server anyway, but an
+    // explicit immediate health call on load shortens the first "waking" phase.
+    api.health().catch(() => { /* the connection manager keeps polling */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -430,6 +441,20 @@ export default function App() {
 
         <StatusChip state={netState} seconds={wakingIn} t={t} />
 
+        {showPrivacy && (
+          <div className="mb-4 card p-4 border-2 border-accent/40 animate-fade-up" role="region" aria-label="Privacy notice">
+            <p className="text-sm font-bold mb-1">What happens to your data</p>
+            <p className="text-sm text-ink/75 leading-relaxed">
+              We store your complaint text, the place you name, and an anonymous device id. We never ask for your name or phone number.
+              If you use your microphone, your browser's speech service may send the audio to its vendor to turn it into text; we only receive the text.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 mt-3">
+              <button type="button" className="btn-primary text-sm !min-h-[40px]" onClick={dismissPrivacy}>Got it</button>
+              <a href="/privacy" className="btn-secondary text-sm !min-h-[40px] inline-flex items-center justify-center">Details and delete my data</a>
+            </div>
+          </div>
+        )}
+
         {newVersionReady && refreshWorker && (
           <button type="button" onClick={refreshWorker} className="mb-4 w-full rounded-2xl bg-accent text-white px-4 py-3 text-sm font-bold animate-fade-up">
             {t('newVersion')}
@@ -627,9 +652,10 @@ export default function App() {
             onUpdated={(c: Complaint) => setView((v) => (v.name === 'status' ? { ...v, initialComplaint: c } : v.name === 'success' ? { name: 'success', complaint: c } : v))}
             onToast={showToast}
           />
-          <div className="flex justify-center gap-4 text-sm">
+          <div className="flex justify-center gap-4 text-sm flex-wrap">
             <a href="/insights" className="inline-flex items-center gap-1.5 text-accent-dark font-semibold underline underline-offset-4"><BarChart3 size={15} /> Insights</a>
             <a href="/officer" className="inline-flex items-center gap-1.5 text-accent-dark font-semibold underline underline-offset-4"><ShieldCheck size={15} /> Officer console (simulated)</a>
+            <a href="/privacy" className="inline-flex items-center gap-1.5 text-accent-dark font-semibold underline underline-offset-4"><Lock size={15} /> Privacy</a>
           </div>
         </div>
       </main>

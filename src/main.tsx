@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import OfficerConsole from '@/components/OfficerConsole';
 import Insights from '@/components/Insights';
+import Privacy from '@/components/Privacy';
 import './index.css';
 
 // Last line of defence: a rendering error shows a friendly screen instead of a blank page.
@@ -27,7 +28,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 }
 
 const path = window.location.pathname;
-const Page = path.startsWith('/officer') ? OfficerConsole : path.startsWith('/insights') ? Insights : App;
+const Page = path.startsWith('/officer') ? OfficerConsole : path.startsWith('/insights') ? Insights : path.startsWith('/privacy') ? Privacy : App;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

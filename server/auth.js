@@ -1,4 +1,6 @@
-// Officer authentication (Batch 4). Passwords: crypto.scrypt + per-officer salt.
+// Officer authentication (Batch 4). Passwords: scrypt + per-officer salt, with a
+// pure-JS fallback for runtimes without scryptSync (the sandboxed preview). Hashes
+// are prefixed with the algorithm ("s1$" / "f1$"); legacy unprefixed rows are scrypt.
 // Tokens: HMAC-signed "payload.signature" (payload = base64url JSON), SESSION_SECRET env,
 // random per-boot when unset. 8h expiry. Login lockout: 5 failures / 15 min per username+IP.
 
@@ -16,15 +18,45 @@ export function sessionSecret() {
 
 // ---------- passwords ----------
 
+let scryptOk = null;
+function hasScrypt() {
+  if (scryptOk === null) {
+    try { crypto.scryptSync('probe', 'salt', 8); scryptOk = true; } catch { scryptOk = false; }
+  }
+  return scryptOk;
+}
+
+// Pure-JS stand-in: 20,000 iterations of sha256(salt || h || password).
+// Slower than scrypt per security bit, but deterministic and dependency-free.
+function fallbackHash(password, salt) {
+  let h = Buffer.concat([Buffer.from(salt, 'utf8'), Buffer.from(password, 'utf8')]);
+  for (let i = 0; i < 20000; i++) {
+    h = crypto.createHash('sha256').update(salt).update(h).update(password).digest();
+  }
+  return h.toString('hex');
+}
+
+const S1 = 's1$';
+const F1 = 'f1$';
+
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
-  return { hash, salt };
+  if (hasScrypt()) return { hash: S1 + crypto.scryptSync(String(password), salt, 64).toString('hex'), salt };
+  return { hash: F1 + fallbackHash(String(password), salt), salt };
 }
 
 export function verifyPassword(password, salt, expectedHash) {
   try {
-    const { hash } = hashPassword(password, salt);
-    return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(expectedHash, 'hex'));
+    const stored = String(expectedHash || '');
+    if (stored.startsWith(F1)) {
+      const candidate = fallbackHash(String(password), salt);
+      const want = stored.slice(F1.length);
+      return candidate.length === want.length && crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(want));
+    }
+    if (!hasScrypt()) return false;
+    // 's1$' prefix or legacy unprefixed: scrypt.
+    const want = stored.startsWith(S1) ? stored.slice(S1.length) : stored;
+    const got = crypto.scryptSync(String(password), salt, 64).toString('hex');
+    return got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
   } catch {
     return false;
   }

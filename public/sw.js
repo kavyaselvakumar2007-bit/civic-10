@@ -5,7 +5,7 @@
 // - Versioned cache cleanup; skipWaiting + clients.claim so an update activates fast,
 //   and the app is notified to show "New version, tap to refresh".
 
-const VERSION = 'v1';
+const VERSION = 'v2'; // v2: Batch 7 (privacy page, accountability tab, validation)
 const CACHE = `civicladder-${VERSION}`;
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-maskable.svg'];
 

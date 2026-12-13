@@ -157,5 +157,14 @@ export const officerNotifications = (token, limit = 200) => request(`/api/office
 export const officerExportCsv = (token) => request('/api/officer/export.csv', bearer(token));
 export const advanceComplaintToken = (token, id, days) => request(`/api/complaints/${encodeURIComponent(id)}/advance`, { method: 'POST', body: JSON.stringify({ days }), ...bearer(token) });
 
-const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, getAccountability, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health, officerLogin, officerMe, officerListToken, officerAckToken, officerResolveToken, officerAudit, officerNotifications, officerExportCsv, advanceComplaintToken, geoNearest, checkDuplicates };
+// Batch 7 privacy: ask the server to anonymise this device's data.
+export function deleteMyData(clientId) {
+  return request('/api/me/data?confirm=yes', { method: 'DELETE' }, 'en', { retryGet: false });
+}
+// How much data would be affected (no confirm) — powers the confirmation dialog.
+export function peekMyData(clientId) {
+  return request('/api/me/data', { method: 'DELETE' }, 'en', { retryGet: false });
+}
+
+const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, getAccountability, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health, officerLogin, officerMe, officerListToken, officerAckToken, officerResolveToken, officerAudit, officerNotifications, officerExportCsv, advanceComplaintToken, geoNearest, checkDuplicates, deleteMyData, peekMyData };
 export default api;
